@@ -78,11 +78,20 @@ input[type=range]{accent-color:var(--pop);width:120px}
         <input type="file" id="file" accept=".mid,.midi,audio/midi" hidden>
       </div>
       <div class="find">
+        <input id="yt" placeholder="Paste a YouTube link" inputmode="url">
+        <button class="btn" id="ytGo">Watch it</button>
+      </div>
+      <div class="find">
         <input id="q" placeholder="What song do you like? e.g. Baby Shark" enterkeyhint="search">
         <a class="btn" id="qGo" href="#" target="_blank" rel="noopener">Find it</a>
       </div>
       <p style="font-size:14px">Find it searches the web for a free MIDI version of the song. Download the .mid file, then tap <b>Add a song from a MIDI file</b>. The app keeps the melody so it is easy to play.</p>
       <div class="help" id="help"></div>
+    </div>
+    <div class="ov end" id="vid" hidden>
+      <div style="width:min(960px,100%);aspect-ratio:16/9;background:#000;border-radius:16px;overflow:hidden"><iframe id="ytf" title="YouTube video" style="width:100%;height:100%;border:0" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe></div>
+      <p id="ytNote" style="margin-top:14px">Listen to the song, then find its notes to play it.</p>
+      <div class="row"><button class="btn big" id="ytClose">Back to songs</button></div>
     </div>
     <div class="ov end" id="end" hidden>
       <h1 id="endT">Well done!</h1>
@@ -299,6 +308,9 @@ $('bPlay').onclick=()=>{audio();if(!song){$('pick').hidden=false;return}if(liste
 $('bListen').onclick=()=>{audio();if(!song)return;if(listen){listen=false;running=false;t=-4;notes.forEach(n=>n.lit=false)}else{reset();listen=true;running=true}setPlay()};
 $('bWait').onclick=()=>{wait=!wait;$('bWait').classList.toggle('on',wait);$('bWait').textContent=wait?'Wait for me':'Keep going';if(song){const r=running;reset();}};
 $('bZoom').onclick=()=>{full=!full;$('bZoom').textContent=full?'Big keys':'Full piano';applyRange()};
+const ytId=u=>{const m=/(?:youtu\.be\/|v=|shorts\/|embed\/)([\w-]{11})/.exec(u||'');return m?m[1]:(/^[\w-]{11}$/.test(u||'')?u:null)};
+$('ytGo').onclick=()=>{const id=ytId($('yt').value.trim());if(!id){alertBox('That does not look like a YouTube link.');return}$('ytf').src='https://www.youtube-nocookie.com/embed/'+id+'?autoplay=1&rel=0';$('vid').hidden=false};
+$('ytClose').onclick=()=>{$('ytf').src='about:blank';$('vid').hidden=true};
 $('bAgain').onclick=()=>{$('end').hidden=true;reset();running=true;setPlay()};
 $('bMore').onclick=()=>$('bSongs').onclick();
 setupMidi();requestAnimationFrame(frame);
