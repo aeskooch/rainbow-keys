@@ -1,0 +1,4 @@
+helper/work/
+helper/state.json
+helper/.venv/
+helper/*.log

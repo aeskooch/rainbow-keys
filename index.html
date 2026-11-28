@@ -44,6 +44,8 @@ body{background:var(--bg);color:var(--ink);font:17px/1.4 Fredoka,"Trebuchet MS",
 .find{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0 6px}
 .find input{font:inherit;font-size:16px;padding:10px 16px;border-radius:999px;border:2px solid #3a3a48;background:#16161d;color:#fff;flex:1 1 220px}
 .find a{color:#fff;text-decoration:none;display:inline-flex;align-items:center}
+.job{background:#15151c;border:2px solid var(--pop);border-radius:18px;padding:14px 18px;margin:0 0 16px;font-size:18px;font-weight:600}
+.card .new{background:#1b1640;color:#ffd93d;border-radius:999px;padding:2px 10px;font-size:13px;margin-left:6px}
 .help{background:#15151c;border-radius:18px;padding:14px 18px;margin-top:22px;color:var(--soft);font-size:15px;max-width:780px}
 .help b{color:#fff}
 .end{text-align:center;display:flex;flex-direction:column;align-items:center;justify-content:center}
@@ -62,6 +64,7 @@ input[type=range]{accent-color:var(--pop);width:120px}
     <button class="btn on" id="bWait" title="Wait for the right note">Wait for me</button>
     <button class="btn" id="bListen">Listen</button>
     <button class="btn" id="bZoom">Big keys</button>
+    <button class="btn" id="bSpeed">Speed 100%</button>
     <button class="btn big" id="bPlay">Play</button>
     <span class="chip" id="midi">No piano yet</span>
     <div class="prog"><i id="prog"></i></div>
@@ -72,15 +75,18 @@ input[type=range]{accent-color:var(--pop);width:120px}
     <div class="ov" id="pick">
       <h1>Rainbow Keys</h1>
       <p>Pick a song. The coloured notes fall onto the key to press. In <b>Wait for me</b> mode the song stops until you play the right note.</p>
+      <div class="find">
+        <input id="yt" placeholder="Paste a YouTube link" inputmode="url">
+        <button class="btn big" id="ytMake">Make it playable</button>
+        <button class="btn" id="ytGo">Watch it</button>
+      </div>
+      <div class="job" id="job" hidden></div>
       <div class="grid" id="grid"></div>
       <div class="row">
         <button class="btn" id="bFile">Add a song from a MIDI file</button>
         <input type="file" id="file" accept=".mid,.midi,audio/midi" hidden>
       </div>
-      <div class="find">
-        <input id="yt" placeholder="Paste a YouTube link" inputmode="url">
-        <button class="btn" id="ytGo">Watch it</button>
-      </div>
+      
       <div class="find">
         <input id="q" placeholder="What song do you like? e.g. Baby Shark" enterkeyhint="search">
         <a class="btn" id="qGo" href="#" target="_blank" rel="noopener">Find it</a>
@@ -123,7 +129,7 @@ const SONGS=[
  {id:'jingle',t:'Jingle Bells',lvl:'Tricky',bpm:120,n:'E4 E4 E4:2 E4 E4 E4:2 E4 G4 C4:1.5 D4:.5 E4:4 F4 F4 F4:1.5 F4:.5 F4 E4 E4 E4:.5 E4:.5 E4 D4 D4 E4 D4:2 G4:2 E4 E4 E4:2 E4 E4 E4:2 E4 G4 C4:1.5 D4:.5 E4:4 F4 F4 F4 F4 F4 E4 E4 E4:.5 E4:.5 G4 G4 F4 D4 C4:4'},
 ];
 const CARDC=['#ff7a7a','#ffb36b','#ffe36e','#7fe39a','#7cd0ff','#a59bff','#e29bff'];
-let custom=[];
+let custom=[],ytSongs=[];
 const $=id=>document.getElementById(id);
 const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 let best=store.get('rk-best',{});
@@ -272,8 +278,8 @@ function finish(){running=false;const tot=notes.length;const acc=tot?hits/(hits+
   $('endP').textContent=hits+' notes right'+(miss?', '+miss+' to practise':' and no mistakes!')+'. Score '+score+'.';$('end').hidden=false;chime();setPlay()}
 
 // ---------- song list ----------
-function renderGrid(){const all=[...SONGS,...custom];$('grid').innerHTML=all.map((s,i)=>{const b=best[s.id]||0;return`<button class="card" data-i="${i}" style="background:${CARDC[i%CARDC.length]}"><b></b><span><small></small><div class="stars">${'★'.repeat(b)}${'☆'.repeat(3-b)}</div></span></button>`}).join('');
-  [...$('grid').children].forEach((el,i)=>{el.querySelector('b').textContent=all[i].t;el.querySelector('small').textContent=all[i].lvl;el.onclick=()=>{audio();load(all[i])}})}
+function renderGrid(){const all=[...SONGS,...ytSongs,...custom];$('grid').innerHTML=all.map((s,i)=>{const b=best[s.id]||0;return`<button class="card" data-i="${i}" style="background:${CARDC[i%CARDC.length]}"><b></b><span><small></small><div class="stars">${'★'.repeat(b)}${'☆'.repeat(3-b)}</div></span></button>`}).join('');
+  [...$('grid').children].forEach((el,i)=>{el.querySelector('b').textContent=all[i].t;el.querySelector('small').textContent=all[i].lvl;if(all[i].isNew){const n=document.createElement('span');n.className='new';n.textContent='New';el.querySelector('small').after(n)}el.onclick=()=>{audio();all[i].yt&&!all[i].notes?loadYt(all[i]):load(all[i])}})}
 renderGrid();
 
 // ---------- MIDI file import (melody only) ----------
@@ -311,6 +317,22 @@ $('bZoom').onclick=()=>{full=!full;$('bZoom').textContent=full?'Big keys':'Full 
 const ytId=u=>{const m=/(?:youtu\.be\/|v=|shorts\/|embed\/)([\w-]{11})/.exec(u||'');return m?m[1]:(/^[\w-]{11}$/.test(u||'')?u:null)};
 $('ytGo').onclick=()=>{const id=ytId($('yt').value.trim());if(!id){alertBox('That does not look like a YouTube link.');return}$('ytf').src='https://www.youtube-nocookie.com/embed/'+id+'?autoplay=1&rel=0';$('vid').hidden=false};
 $('ytClose').onclick=()=>{$('ytf').src='about:blank';$('vid').hidden=true};
+// ---------- YouTube songs (made by the helper on the PC) ----------
+const TOPIC='rk-04fb5cb740a469c774f1',GH='https://api.github.com/repos/aeskooch/rainbow-keys/contents/';
+const seen=store.get('rk-seen',[]);
+async function ghRaw(path,bin){try{const r=await fetch(GH+path+'?t='+Date.now(),{headers:{Accept:'application/vnd.github.raw'},cache:'no-store'});if(r.ok)return bin?r.arrayBuffer():r.json()}catch(e){}const r=await fetch(path+'?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw Error('not found');return bin?r.arrayBuffer():r.json()}
+async function refreshYt(){try{const idx=await ghRaw('songs/index.json');ytSongs=idx.map(x=>({id:'yt-'+x.yt,yt:x.yt,t:x.title,file:x.file,lvl:'From YouTube',isNew:!seen.includes(x.yt)}));renderGrid();return ytSongs}catch(e){return ytSongs}}
+async function loadYt(s){try{say('Loading...');const r=readMidi(await ghRaw(s.file,true));s.notes=r.notes;s.bpm=Math.min(140,Math.max(60,r.bpm));if(!seen.includes(s.yt)){seen.push(s.yt);store.set('rk-seen',seen)}s.isNew=false;load(s)}catch(e){alertBox('Could not load that song yet. Try again in a minute.')}}
+function job(txt){const j=$('job');j.hidden=!txt;j.textContent=txt||''}
+let es=null,waitingFor=null;
+function listenStatus(){if(es||!window.EventSource)return;try{es=new EventSource('https://ntfy.sh/'+TOPIC+'-status/sse');es.onmessage=e=>{let m;try{m=JSON.parse(JSON.parse(e.data).message)}catch(_){return}if(!waitingFor||m.id!==waitingFor)return;
+  if(m.state==='working')job('🎹 '+m.text+(m.title?' ('+m.title+')':''));
+  else if(m.state==='error'){job('Oops: '+m.text+' Try a piano video of the song.');waitingFor=null}
+  else if(m.state==='ready'){job('🎉 '+(m.title||'Your song')+' is ready!');const id=waitingFor;waitingFor=null;let tries=0;const poll=async()=>{const l=await refreshYt();if(!l.some(x=>x.yt===id)&&tries++<10)setTimeout(poll,6000)};poll()}}}catch(e){}}
+$('ytMake').onclick=async()=>{const id=ytId($('yt').value.trim());if(!id){alertBox('Paste a YouTube link first.');return}listenStatus();waitingFor=id;job('📨 Sending the song to the music helper...');
+  try{await fetch('https://ntfy.sh/'+TOPIC,{method:'POST',body:'https://www.youtube.com/watch?v='+id});job('⏳ Waiting for the music helper on the computer...');setTimeout(()=>{if(waitingFor===id&&$('job').textContent.startsWith('⏳'))job('The music helper is not answering. Is the computer switched on?')},45000)}catch(e){job('Could not send it. Check the internet connection.');waitingFor=null}};
+const SPEEDS=[1,.75,.5];let sp=0;$('bSpeed').onclick=()=>{sp=(sp+1)%3;speed=SPEEDS[sp];$('bSpeed').textContent='Speed '+speed*100+'%'};
+refreshYt();
 $('bAgain').onclick=()=>{$('end').hidden=true;reset();running=true;setPlay()};
 $('bMore').onclick=()=>$('bSongs').onclick();
 setupMidi();requestAnimationFrame(frame);
