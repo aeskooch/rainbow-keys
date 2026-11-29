@@ -36,7 +36,8 @@ def status(vid, state, text, **extra):
 
 
 def git(*args):
-    return subprocess.run(["git", "-C", str(REPO), *args], check=True, capture_output=True, text=True)
+    return subprocess.run(["git", "-C", str(REPO), *args], check=True, capture_output=True, text=True,
+                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 
 def load_index():
@@ -149,6 +150,9 @@ def main():
 
 
 if __name__ == "__main__":
+    if sys.stdout is None or sys.stderr is None:  # pythonw (Windows background task): log to a file
+        sys.stdout = sys.stderr = open(Path(__file__).resolve().parent / "helper.log", "a",
+                                       encoding="utf-8", buffering=1)
     if len(sys.argv) > 1:
         hit = YT_ID.search(sys.argv[1])
         handle(hit.group(1) if hit else sys.argv[1])
