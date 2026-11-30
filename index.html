@@ -66,7 +66,7 @@ input[type=range]{accent-color:var(--pop);width:120px}
     <button class="btn" id="bZoom">Big keys</button>
     <button class="btn" id="bSpeed">Speed 100%</button>
     <button class="btn big" id="bPlay">Play</button>
-    <span class="chip" id="midi">No piano yet</span>
+    <button class="chip" id="midi" style="border:0;font:inherit;font-size:14px;cursor:pointer">Starting...</button>
     <div class="prog"><i id="prog"></i></div>
   </div>
   <div class="stage" id="stage">
@@ -109,6 +109,7 @@ input[type=range]{accent-color:var(--pop);width:120px}
 </div>
 
 <script>
+window.addEventListener('error',e=>{const c=document.getElementById('midi');if(c)c.textContent='App error: '+e.message});
 {
 const NAMES=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
 const COL={C:'#ff4d4d',D:'#ff9a3c',E:'#ffd93d',F:'#4cd964',G:'#3db7ff',A:'#7b6cff',B:'#d36bff'};
@@ -196,14 +197,23 @@ addEventListener('keyup',e=>{const i=KB.indexOf(e.key);if(i<0)return;held.delete
 
 // ---------- MIDI ----------
 function midiMsg(e){const[s,d1,d2]=e.data;const c=s&0xf0;if(c===0x90&&d2>0)noteOn(d1,false);else if(c===0x80||(c===0x90&&d2===0))noteOff(d1)}
+let midiAcc=null,midiInfo='not started';
 function setupMidi(){
   const chip=$('midi');
-  if(!navigator.requestMIDIAccess){chip.textContent='No MIDI here: tap the keys';return}
-  navigator.requestMIDIAccess().then(acc=>{
-    const scan=()=>{const ins=[...acc.inputs.values()];ins.forEach(i=>i.onmidimessage=midiMsg);midiLive=ins.length>0;chip.textContent=midiLive?'Piano connected: '+ins[0].name:'Plug in the piano';chip.classList.toggle('live',midiLive)};
-    scan();acc.onstatechange=scan;
-  },()=>{chip.textContent='MIDI blocked: tap the keys'});
+  if(!navigator.requestMIDIAccess){midiInfo='This browser has no MIDI support';chip.textContent='No MIDI in this browser: tap for help';return}
+  chip.textContent='Connecting to piano...';midiInfo='Waiting for MIDI permission';
+  const slow=setTimeout(()=>{if(!midiAcc){chip.textContent='Tap here to connect the piano';midiInfo='MIDI did not answer after 5 seconds'}},5000);
+  let p;try{p=navigator.requestMIDIAccess({sysex:false})}catch(e){midiInfo='Error: '+e.message;chip.textContent='MIDI error: tap for help';return}
+  Promise.resolve(p).then(acc=>{clearTimeout(slow);midiAcc=acc;
+    const scan=()=>{const ins=[];acc.inputs.forEach(i=>ins.push(i));ins.forEach(i=>{i.onmidimessage=midiMsg;try{i.open&&i.open()}catch(e){}});midiLive=ins.length>0;
+      midiInfo='MIDI is on. Inputs: '+(ins.length?ins.map(i=>i.name||'unnamed').join(', '):'none')+'. Outputs: '+acc.outputs.size;
+      chip.textContent=midiLive?'Piano connected: '+(ins[0].name||'piano'):'MIDI on, no piano found: tap for help';chip.classList.toggle('live',midiLive)};
+    scan();acc.onstatechange=scan;setInterval(scan,2000);
+  },e=>{clearTimeout(slow);midiInfo='MIDI was refused: '+((e&&e.message)||e);chip.textContent='MIDI blocked: tap for help'});
 }
+$('midi').onclick=()=>{if(!midiAcc&&navigator.requestMIDIAccess)setupMidi();
+  const h=$('help');h.innerHTML='<b>Piano check.</b> <span></span><br><br>If no piano is listed: switch the piano on, unplug and replug the USB cable, and make sure it goes through an Apple USB adapter (USB-C, or Lightning to USB 3 Camera Adapter). Then reload this page. In Web MIDI Browser, allow MIDI if it asks.';h.querySelector('span').textContent=midiInfo+' · Browser: '+navigator.userAgent.slice(0,120);
+  $('end').hidden=true;$('pick').hidden=false;h.scrollIntoView({behavior:'smooth'})};
 
 // ---------- loop ----------
 function frame(now){
