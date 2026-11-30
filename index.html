@@ -206,7 +206,7 @@ function songNotes(s){if(s.notes)return s.notes;return[...parse(s.r,'R'),...(s.l
 // ---------- fingering: five-finger positions, shifting the hand only when a note is out of reach ----------
 const WI=m=>Math.floor(m/12)*7+[0,0,1,1,2,3,3,4,4,5,5,6][m%12];
 function finger(list,h){let thumb=null;list.forEach((n,i)=>{const w=WI(n.m),ahead=list.slice(i,i+8).map(x=>WI(x.m));
-  const fits=b=>w>=b&&w<=b+4;if(thumb==null||!fits(thumb)){let bestB=w,bestC=-1;for(let b=w-4;b<=w;b++){const c=ahead.filter(x=>x>=b&&x<=b+4).length*10-(thumb==null?0:Math.abs(b-thumb));if(c>bestC){bestC=c;bestB=b}}thumb=bestB}
+  const fits=b=>w>=b&&w<=b+4;if(thumb==null||!fits(thumb)){let bestB=w,bestC=-1;const lowA=Math.min(...ahead);for(let b=w-4;b<=w;b++){const c=ahead.filter(x=>x>=b&&x<=b+4).length*10-(thumb==null?Math.abs(b-lowA):Math.abs(b-thumb));if(c>bestC){bestC=c;bestB=b}}thumb=bestB}
   const off=w-thumb;n.f=h==='R'?off+1:5-off})}
 function load(s){
   song=s;notes=songNotes(s).map(n=>({...n}));finger(notes.filter(n=>n.h==='R'),'R');finger(notes.filter(n=>n.h==='L'),'L');
@@ -246,10 +246,10 @@ function noteOn(m,fromScreen){
   if(fromScreen||!midiLive)tone(m);
   pressed.set(m,Infinity);
   if(!song||!running||listen||t<-.75)return;
-  if(prefs.wait){const g=groups[gi];if(!g||t<g.s-.75)return;
+  if(prefs.wait){const g=groups[gi];if(!g)return;
     const n=g.n.find(x=>!x.hit&&same(x.m,m)&&x.m===m)||g.n.find(x=>!x.hit&&same(x.m,m));
     if(n){if(n.m!==m&&Math.random()<.4)say('Right note! Other octave',colOf(n.m));good(n);if(g.n.every(x=>x.hit)){gi++;if(t<g.s)t=g.s}}
-    else if(!g.n.some(x=>x.hit&&same(x.m,m)))bad(m);
+    else if(t>=g.s-.75&&!g.n.some(x=>x.hit&&same(x.m,m)))bad(m);
     return}
   const n=groups.flatMap(g=>Math.abs(g.s-t)<.5?g.n:[]).find(x=>!x.hit&&!x.missed&&same(x.m,m));
   if(n)good(n,t-n.s);else bad(m);
@@ -446,7 +446,7 @@ function listenStatus(){if(es||!window.EventSource)return;try{es=new EventSource
 $('ytMake').onclick=async()=>{const id=ytId($('yt').value.trim());if(!id){job('Paste a YouTube link first.');return}listenStatus();waitingFor=id;job('Sending the song to the music helper...');
   try{await fetch('https://ntfy.sh/'+TOPIC,{method:'POST',body:'https://www.youtube.com/watch?v='+id});job('Waiting for the music helper on the computer...');setTimeout(()=>{if(waitingFor===id&&$('job').textContent.startsWith('Waiting'))job('The music helper is not answering. Is the computer switched on?')},45000)}catch(e){job('Could not send it. Check the internet connection.');waitingFor=null}};
 refreshYt();
-window.rkNotes=()=>notes.map(n=>n.h+':'+NAMES[n.m%12]+(Math.floor(n.m/12)-1));
+window.rkState=()=>({t,gi,g:groups[gi]&&groups[gi].s,hits,miss});window.rkNotes=()=>notes.map(n=>n.h+':'+NAMES[n.m%12]+(Math.floor(n.m/12)-1));
 setupMidi();requestAnimationFrame(frame);
 }
 </script>
