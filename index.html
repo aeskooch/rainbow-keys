@@ -65,6 +65,7 @@ input[type=range]{accent-color:var(--pop);width:120px}
     <button class="btn" id="bListen">Listen</button>
     <button class="btn" id="bZoom">Big keys</button>
     <button class="btn" id="bSpeed">Speed 100%</button>
+    <button class="btn on" id="bOct">Any octave</button>
     <button class="btn big" id="bPlay">Play</button>
     <button class="chip" id="midi" style="border:0;font:inherit;font-size:14px;cursor:pointer">Starting...</button>
     <div class="prog"><i id="prog"></i></div>
@@ -146,7 +147,7 @@ let song=null,notes=[],lo=48,hi=72,keys=[],t=0,idx=0,wait=true,running=false,lis
 let hits=0,miss=0,streak=0,score=0,lastT=0,pressed=new Map(),parts=[],shake=new Map(),midiLive=false;
 const cv=$('cv'),ctx=cv.getContext('2d');
 let W=0,H=0,KH=0,dpr=1;
-let full=true,sLo=48,sHi=72;
+let anyOct=true,full=true,sLo=48,sHi=72;
 function applyRange(){if(full){lo=21;hi=108}else{lo=sLo;hi=sHi}layoutKeys()}
 function layoutKeys(){
   keys=[];const whites=[];for(let m=lo;m<=hi;m++)if(!isBlack(m))whites.push(m);
@@ -181,8 +182,9 @@ function noteOn(m,fromScreen){
   if(fromScreen||!midiLive)tone(m);
   pressed.set(m,Infinity);
   if(!song||!running||listen)return;
-  if(wait){const n=notes[idx];if(!n)return;if(m===n.m&&t>=n.s-.75){good(n);idx++;waiting=false;if(t<n.s)t=n.s}else if(t>=n.s-.75)bad(m);return}
-  const win=.45;const n=notes.find(x=>!x.hit&&!x.missed&&x.m===m&&Math.abs(x.s-t)<win);
+  const same=(a,b)=>anyOct?(a%12===b%12):a===b;
+  if(wait){const n=notes[idx];if(!n)return;if(same(m,n.m)&&t>=n.s-.75){if(m!==n.m&&Math.random()<.5)say('Right note! Other octave',colOf(n.m));good(n);idx++;waiting=false;if(t<n.s)t=n.s}else if(t>=n.s-.75)bad(m);return}
+  const win=.45;const n=notes.find(x=>!x.hit&&!x.missed&&same(x.m,m)&&Math.abs(x.s-t)<win);
   if(n){good(n)}else bad(m);
 }
 function noteOff(m){pressed.delete(m)}
@@ -341,6 +343,7 @@ function listenStatus(){if(es||!window.EventSource)return;try{es=new EventSource
   else if(m.state==='ready'){job('🎉 '+(m.title||'Your song')+' is ready!');const id=waitingFor;waitingFor=null;let tries=0;const poll=async()=>{const l=await refreshYt();if(!l.some(x=>x.yt===id)&&tries++<10)setTimeout(poll,6000)};poll()}}}catch(e){}}
 $('ytMake').onclick=async()=>{const id=ytId($('yt').value.trim());if(!id){alertBox('Paste a YouTube link first.');return}listenStatus();waitingFor=id;job('📨 Sending the song to the music helper...');
   try{await fetch('https://ntfy.sh/'+TOPIC,{method:'POST',body:'https://www.youtube.com/watch?v='+id});job('⏳ Waiting for the music helper on the computer...');setTimeout(()=>{if(waitingFor===id&&$('job').textContent.startsWith('⏳'))job('The music helper is not answering. Is the computer switched on?')},45000)}catch(e){job('Could not send it. Check the internet connection.');waitingFor=null}};
+$('bOct').onclick=()=>{anyOct=!anyOct;$('bOct').classList.toggle('on',anyOct);$('bOct').textContent=anyOct?'Any octave':'Exact key'};
 const SPEEDS=[1,.75,.5];let sp=0;$('bSpeed').onclick=()=>{sp=(sp+1)%3;speed=SPEEDS[sp];$('bSpeed').textContent='Speed '+speed*100+'%'};
 refreshYt();
 $('bAgain').onclick=()=>{$('end').hidden=true;reset();running=true;setPlay()};
