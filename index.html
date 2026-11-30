@@ -304,12 +304,16 @@ function readMidi(buf){const d=new DataView(buf);let p=0;const str=n=>{let s='';
       if(s===0xff){const ty=d.getUint8(p++),l=vl();if(ty===0x51&&tempo===500000)tempo=(d.getUint8(p)<<16)|(d.getUint8(p+1)<<8)|d.getUint8(p+2);p+=l}
       else if(s===0xf0||s===0xf7){p+=vl()}
       else{const c=s&0xf0,ch=s&15;const a=d.getUint8(p++);const b=(c===0xc0||c===0xd0)?0:d.getUint8(p++);
-        if(ch===9)continue;if(c===0x90&&b>0){open[a]=open[a]||[];open[a].push(evs.length);evs.push({m:a,on:tick,off:tick+div/2})}
+        if(ch===9)continue;if(c===0x90&&b>0){open[a]=open[a]||[];open[a].push(evs.length);evs.push({m:a,v:b,on:tick,off:tick+div/2})}
         else if(c===0x80||(c===0x90&&b===0)){const q=open[a];if(q&&q.length)evs[q.shift()].off=tick}}}
     p=end}
   if(!evs.length)throw Error('No notes found');
-  const grp=new Map();for(const e of evs){const k=Math.round(e.on/div*4);const g=grp.get(k);if(!g||e.m>g.m)grp.set(k,e)}
-  const ks=[...grp.keys()].sort((a,b)=>a-b);const s0=ks[0]/4;
+  // clean up: drop rumble below C2, quiet notes and ghost overtones, then keep the top note of each chord
+  const vs=evs.map(e=>e.v).sort((a,b)=>a-b),med=vs[vs.length>>1];
+  let ev2=evs.filter(e=>e.v>=med*.72&&(e.m>=36||evs.every(x=>x.m<48)));if(ev2.length<8)ev2=evs;
+  ev2.sort((a,b)=>a.on-b.on);const groups=[];for(const e of ev2){const g=groups.at(-1);if(g&&e.on-g[0].on<=div*.15)g.push(e);else groups.push([e])}
+  const grp=new Map();for(const g of groups){const mv=Math.max(...g.map(e=>e.v));const strong=g.filter(e=>e.v>=mv*.8);const top=strong.reduce((a,b)=>b.m>a.m?b:a);const k=Math.round(g[0].on/div*4);if(!grp.has(k))grp.set(k,top)}
+  const ks=[...grp.keys()].sort((a,b)=>a-b);while(ks.length>8&&ks[1]-ks[0]>24)ks.shift();const s0=ks[0]/4;
   const out=ks.map((k,i)=>{const e=grp.get(k);const s=k/4-s0;const nx=i+1<ks.length?ks[i+1]/4-s0:s+2;return{m:e.m,s,d:Math.max(.25,Math.min((e.off-e.on)/div,nx-s))}});
   return{notes:out,bpm:Math.round(60e6/tempo)}}
 $('bFile').onclick=()=>$('file').click();
@@ -348,6 +352,7 @@ const SPEEDS=[1,.75,.5];let sp=0;$('bSpeed').onclick=()=>{sp=(sp+1)%3;speed=SPEE
 refreshYt();
 $('bAgain').onclick=()=>{$('end').hidden=true;reset();running=true;setPlay()};
 $('bMore').onclick=()=>$('bSongs').onclick();
+window.rkNotes=()=>notes.map(n=>NAMES[n.m%12]+(Math.floor(n.m/12)-1));
 setupMidi();requestAnimationFrame(frame);
 }
 </script>
