@@ -128,8 +128,8 @@ details.more summary{cursor:pointer;color:#fff;font-weight:600;min-height:32px;d
         </div>
         <div class="grid" id="grid"></div>
         <details class="more"><summary>More ways to add songs</summary>
-          <div class="row"><button class="btn" id="bFile">Open a MIDI file</button><input type="file" id="file" accept=".mid,.midi,audio/midi" hidden></div>
-          <div class="row"><input id="q" placeholder="Song name, e.g. Baby Shark" style="font:inherit;font-size:16px;height:48px;padding:0 16px;border-radius:14px;border:2px solid #34344a;background:#0d0d12;color:#fff;flex:1 1 200px"><a class="btn" id="qGo" href="#" target="_blank" rel="noopener">Find a MIDI file</a></div>
+          <div class="row"><button class="btn" id="bFile">Open a song file (MIDI or MuseScore)</button><input type="file" id="file" accept=".mid,.midi,.mxl,.musicxml,.xml,audio/midi" hidden></div>
+          <div class="row"><input id="q" placeholder="Song name, e.g. Baby Shark" style="font:inherit;font-size:16px;height:48px;padding:0 16px;border-radius:14px;border:2px solid #34344a;background:#0d0d12;color:#fff;flex:1 1 200px"><a class="btn" id="qGo" href="#" target="_blank" rel="noopener">Find a score</a></div>
           <p id="help" style="margin:8px 0 0">No piano? Tap the keys on screen, or use A S D F G H J K on a computer keyboard.</p>
         </details>
       </div>
@@ -405,9 +405,49 @@ function readMidi(buf){const d=new DataView(buf);let p=0;const str=n=>{let s='';
   for(const r of rows){const s=r.k/4-s0;for(const[h,e]of[['R',r.top],['L',r.low]]){if(!e)continue;const prev=lastBy[h];if(prev&&prev.s===s)continue;if(prev)prev.d=Math.max(.25,Math.min(prev.d,s-prev.s));const n={m:e.m,s,d:Math.max(.25,(e.off-e.on)/div),h};out.push(n);lastBy[h]=n}}
   out.sort((a,b)=>a.s-b.s||b.m-a.m);
   return{notes:out,bpm:Math.round(60e6/tempo)}}
+// ---------- MusicXML / MuseScore import: staff 1 = right hand, staff 2 = left hand ----------
+async function unzipScore(buf){const d=new DataView(buf),u8=new Uint8Array(buf);let e=-1;for(let i=buf.byteLength-22;i>=Math.max(0,buf.byteLength-65600);i--)if(d.getUint32(i,true)===0x06054b50){e=i;break}
+  if(e<0)throw Error('Not a score file');const cnt=d.getUint16(e+10,true);let p=d.getUint32(e+16,true);const files={};
+  for(let k=0;k<cnt;k++){const meth=d.getUint16(p+10,true),cs=d.getUint32(p+20,true),nl=d.getUint16(p+28,true),xl=d.getUint16(p+30,true),cl=d.getUint16(p+32,true),off=d.getUint32(p+42,true);const name=new TextDecoder().decode(u8.subarray(p+46,p+46+nl));files[name]={meth,cs,off};p+=46+nl+xl+cl}
+  const get=async name=>{const f=files[name];if(!f)return null;const o=f.off+30+d.getUint16(f.off+26,true)+d.getUint16(f.off+28,true);const raw=u8.slice(o,o+f.cs);if(f.meth===0)return new TextDecoder().decode(raw);
+    if(typeof DecompressionStream==='undefined')throw Error('Please update iOS to open .mxl files');const s=new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'));return await new Response(s).text()};
+  const c=await get('META-INF/container.xml');let root=c&&(c.match(/full-path="([^"]+)"/)||[])[1];if(!root)root=Object.keys(files).find(n=>!n.startsWith('META-INF')&&/\.(xml|musicxml)$/i.test(n));
+  const x=root&&await get(root);if(!x)throw Error('No music found in that file');return x}
+function readMusicXml(txt){const doc=new DOMParser().parseFromString(txt,'application/xml');if(doc.querySelector('parsererror'))throw Error('Could not read that score');
+  const kid=(el,t)=>{for(const c of el.children)if(c.localName===t)return c;return null},val=(el,t)=>{const c=el&&kid(el,t);return c?c.textContent.trim():null};
+  const title=(doc.querySelector('work-title')||doc.querySelector('movement-title')||{}).textContent||'';
+  const parts=[...doc.getElementsByTagName('part')];if(!parts.length)throw Error('No music found in that score');
+  const STEP={C:0,D:2,E:4,F:5,G:7,A:9,B:11};let bpm=0;const raw=[];
+  // use piano-like parts: the first part with two staves, else the first two parts as right/left hand
+  const staves=pt=>Math.max(1,...[...pt.getElementsByTagName('staves')].map(s=>+s.textContent||1));
+  let use=parts.filter(p=>staves(p)>=2).slice(0,1).map(p=>[p,null]);if(!use.length)use=parts.slice(0,2).map((p,i)=>[p,i?'L':'R']);
+  for(const[pt,force]of use){let div=1,t=0,last=0;const tie={};
+    for(const ms of pt.children){if(ms.localName!=='measure')continue;
+      for(const el of ms.children){const tag=el.localName;
+        if(tag==='attributes'){const v=val(el,'divisions');if(v)div=+v}
+        else if(tag==='sound'||tag==='direction'){const s=tag==='sound'?el:el.getElementsByTagName('sound')[0];if(s&&s.getAttribute('tempo')&&!bpm)bpm=+s.getAttribute('tempo')}
+        else if(tag==='backup')t-=(+val(el,'duration')||0)/div;
+        else if(tag==='forward')t+=(+val(el,'duration')||0)/div;
+        else if(tag==='note'){if(kid(el,'grace'))continue;const dur=(+val(el,'duration')||0)/div,chord=!!kid(el,'chord');const st=chord?last:t;if(!chord)last=t;
+          const pi=kid(el,'pitch');if(pi&&!kid(el,'rest')){const m=12*(+val(pi,'octave')+1)+STEP[val(pi,'step')]+Math.round(+(val(pi,'alter')||0));
+            const h=force||((+val(el,'staff')||1)>=2?'L':'R');const ties=[...el.children].filter(c=>c.localName==='tie').map(c=>c.getAttribute('type'));
+            if(ties.includes('stop')&&tie[h+m]){tie[h+m].d+=dur;if(!ties.includes('start'))delete tie[h+m]}
+            else{const n={m,s:Math.round(st*100)/100,d:dur,h};raw.push(n);if(ties.includes('start'))tie[h+m]=n}}
+          if(!chord)t+=dur}}}}
+  if(!raw.length)throw Error('No notes found in that score');
+  // one note per hand per moment: right hand keeps the top note, left hand the bottom note
+  const best={};for(const n of raw){const k=n.h+n.s,b=best[k];if(!b||(n.h==='R'?n.m>b.m:n.m<b.m))best[k]=n}
+  let out=Object.values(best).sort((a,b)=>a.s-b.s||b.m-a.m);if(!out.some(n=>n.h==='R'))out.forEach(n=>n.h='R');
+  const s0=out[0].s;out.forEach(n=>{n.s=Math.round((n.s-s0)*100)/100;n.d=Math.max(.25,n.d)});
+  return{notes:out,bpm:bpm||100,title:title.trim()}}
+async function readSongFile(f){const buf=await f.arrayBuffer(),u=new Uint8Array(buf,0,4);
+  if(u[0]===0x4d&&u[1]===0x54)return readMidi(buf);
+  if(u[0]===0x50&&u[1]===0x4b)return readMusicXml(await unzipScore(buf));
+  const txt=new TextDecoder().decode(buf);if(/<score-(partwise|timewise)/.test(txt)){if(/<score-timewise/.test(txt))throw Error('Please export as "MusicXML" (partwise)');return readMusicXml(txt)}
+  throw Error('Use a MIDI (.mid) or MuseScore/MusicXML (.mxl, .musicxml) file')}
 $('bFile').onclick=()=>$('file').click();
-$('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const r=readMidi(await f.arrayBuffer());const s={id:'f-'+f.name,t:f.name.replace(/\.midi?$/i,'').replace(/[_-]+/g,' '),lvl:'Your song',hasL:r.notes.some(n=>n.h==='L'),bpm:Math.min(140,Math.max(60,r.bpm)),notes:r.notes};custom.push(s);renderGrid();load(s)}catch(err){job('That file did not work: '+err.message)}e.target.value=''};
-const qUpd=()=>{const v=$('q').value.trim()||'kids songs';$('qGo').href='https://www.google.com/search?q='+encodeURIComponent(v+' easy piano midi file free download')};
+$('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const r=await readSongFile(f);const s={id:'f-'+f.name,t:r.title||f.name.replace(/\.(midi?|mxl|musicxml|xml)$/i,'').replace(/[_-]+/g,' '),lvl:'Your song',hasL:r.notes.some(n=>n.h==='L'),bpm:Math.min(140,Math.max(60,r.bpm)),notes:r.notes};custom.push(s);renderGrid();load(s)}catch(err){job('That file did not work: '+err.message)}e.target.value=''};
+const qUpd=()=>{const v=$('q').value.trim()||'kids songs';$('qGo').href='https://www.google.com/search?q='+encodeURIComponent(v+' easy piano musescore OR midi free download')};
 $('q').oninput=qUpd;qUpd();
 
 // ---------- practice panel ----------
