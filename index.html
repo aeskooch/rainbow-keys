@@ -180,7 +180,16 @@ const savePrefs=()=>store.set('rk-prefs',prefs);
 
 // ---------- audio ----------
 let ac=null;
-const audio=()=>{if(!ac){try{ac=new (window.AudioContext||window.webkitAudioContext)()}catch(e){}}if(ac&&ac.state==='suspended')ac.resume();return ac};
+const SILENT='data:audio/wav;base64,UklGRkQDAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YSADAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==';let unlocked=false,silentEl=null;
+// iPhone/iPad: play as media so the ring/silent switch does not mute the app, and wake the audio engine on a tap
+const audio=()=>{try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}
+  if(!ac){try{ac=new (window.AudioContext||window.webkitAudioContext)()}catch(e){}}
+  if(ac&&ac.state!=='running'){try{ac.resume()}catch(e){}}
+  if(ac&&!unlocked){unlocked=true;try{const b=ac.createBuffer(1,1,22050),s=ac.createBufferSource();s.buffer=b;s.connect(ac.destination);s.start(0)}catch(e){}
+    try{silentEl=new Audio(SILENT);silentEl.loop=true;silentEl.setAttribute('playsinline','');silentEl.volume=.01;const pr=silentEl.play();if(pr&&pr.catch)pr.catch(()=>{unlocked=false})}catch(e){}}
+  return ac};
+['pointerdown','touchend','click','keydown'].forEach(ev=>addEventListener(ev,()=>audio(),{capture:true,passive:true}));
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&ac&&ac.state!=='running')try{ac.resume()}catch(e){}});
 function tone(m,dur=.5,vol=.25){const a=audio();if(!a)return;const t=a.currentTime,f=440*2**((m-69)/12);const g=a.createGain();g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vol,t+.01);g.gain.exponentialRampToValueAtTime(.001,t+dur+.4);g.connect(a.destination);for(const[mul,v,type]of[[1,1,'triangle'],[2,.25,'sine']]){const o=a.createOscillator();o.type=type;o.frequency.value=f*mul;const og=a.createGain();og.gain.value=v;o.connect(og);og.connect(g);o.start(t);o.stop(t+dur+.5)}}
 function chime(){[0,4,7,12].forEach((d,i)=>setTimeout(()=>tone(72+d,.3,.15),i*90))}
 
@@ -291,7 +300,7 @@ function frame(now){
     else if(prefs.wait){const g=groups[gi];const nt=t+dt*bps();t=g&&nt>=g.s?g.s:nt}
     else{t+=dt*bps();for(const g of groups){if(g.s>t)break;for(const n of g.n)if(!n.hit&&!n.missed&&n.s<t-.5){n.missed=true;miss++;streak=0;upd()}}while(gi<groups.length&&groups[gi].n.every(x=>x.hit||x.missed))gi++}
     // play the other hand (or everything when listening)
-    for(const n of notes){if(n.lit||t<n.s)continue;if(listen||(!active(n)&&prefs.auto)){n.lit=true;tone(n.m,n.d/bps()*.9,listen?.25:.16);pressed.set(n.m,now+n.d/bps()*900)}else if(!active(n))n.lit=true}
+    for(const n of notes){if(n.lit||t<n.s)continue;if(listen||(!active(n)&&prefs.auto)){n.lit=true;tone(n.m,n.d/bps()*.9,listen?.32:.18);pressed.set(n.m,now+n.d/bps()*900)}else if(!active(n))n.lit=true}
     if(!listen&&gi>=groups.length&&t>end+.5)finish();
   }
   draw(now);requestAnimationFrame(frame);
